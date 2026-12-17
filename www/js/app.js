@@ -107,7 +107,7 @@ function beep(f = 880, d = .14, n = 1) {
 /* ---------- appli native iPhone (Capacitor) ---------- */
 const NATIVE = !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 const RC = NATIVE ? (window.capacitorExports || Capacitor).registerPlugin('RunCoach') : null;
-function say(t) { if (!S.cfg.voice) return; if (NATIVE) { RC.speak({ text: t }).catch(() => { }); return; } try { const s = speechSynthesis; s.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-FR'; u.rate = 1.02; s.speak(u); } catch (e) { } }
+function say(t, queue) { if (!S.cfg.voice) return; if (NATIVE) { RC.speak({ text: t }).catch(() => { }); return; } try { const s = speechSynthesis; if (!queue) s.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'fr-FR'; u.rate = 1.02; s.speak(u); } catch (e) { } }
 async function wake() { if (NATIVE) { if (!RUN) RC.keepAwake({ on: true }).catch(() => { }); return; } try { if (navigator.wakeLock && (!WL || WL.released)) WL = await navigator.wakeLock.request('screen'); } catch (e) { } }
 function unwake() { if (NATIVE) { RC.keepAwake({ on: false }).catch(() => { }); return; } try { WL && WL.release(); } catch (e) { } WL = null; }
 
@@ -485,13 +485,13 @@ function runActive() { return RUN ? RUN.act + (RUN.st === 'run' ? (Date.now() - 
 function startRun(mode, lvl, planDate, plan) {
   audio(); closeSheet();
   RUN = { mode, gps: mode === 'gps', kind: mode === 'ellip' ? 'ellip' : 'run', st: 'pre', pts: [], seg: 0, lastP: null, dist: 0, dp: 0, dm: 0, splits: [], lastSplit: 0, act: 0, actAt: 0, t0: 0, acc: null, fix: null, alt: { buf: [], base: null }, follow: true, pi: -1, lastBeep: -1, planDate: planDate || null, hidAt: 0, gap: 0 };
-  if (plan) RUN.plan = plan;
+  if (plan) { RUN.plan = plan; if (plan.ins) RUN.gd = gdNew(plan); }
   openRunScreen();
   if (RUN.gps) startWatch(); else runGo();
 }
 function openRunScreen() {
   const r = RUN, ell = r.kind === 'ellip';
-  openFull(`${r.gps ? `<div class="rmap"><div id="rmapL" style="height:100%"></div><div class="gpsq" id="gpsq"><i></i><span>Recherche GPS…</span></div><button class="xbtn rclose" data-a="runQuit" aria-label="Fermer">${ic('x')}</button><button class="recenter" data-a="recenter" aria-label="Recentrer">${ic('loc')}</button></div>` : `<div class="fhead"><span style="width:44px"></span><h3>${ell ? 'Elliptique' : 'Course sans GPS'}</h3><button class="xbtn" data-a="runQuit" aria-label="Fermer">${ic('x')}</button></div><div class="gpic ${ell ? '' : 'run'}" style="aspect-ratio:5/2.6">${figSVG(ell ? 'ellip' : 'run')}</div>`}
+  openFull(`${r.gps ? `<div class="rmap"><div id="rmapL" style="height:100%"></div><div class="gpsq" id="gpsq"><i></i><span>Recherche GPS…</span></div><button class="xbtn rclose" data-a="runQuit" aria-label="Fermer">${ic('x')}</button><button class="recenter" data-a="recenter" aria-label="Recentrer">${ic('loc')}</button>${r.gd ? '<div class="gd" id="gd"></div>' : ''}</div>` : `<div class="fhead"><span style="width:44px"></span><h3>${ell ? 'Elliptique' : 'Course sans GPS'}</h3><button class="xbtn" data-a="runQuit" aria-label="Fermer">${ic('x')}</button></div><div class="gpic ${ell ? '' : 'run'}" style="aspect-ratio:5/2.6">${figSVG(ell ? 'ellip' : 'run')}</div>`}
   <div class="rstats">${r.gps ? `<div class="rbig"><span class="num" id="rdist">0,00</span><span>kilomètres</span></div>
   <div class="rgrid"><div><span class="num" id="rtime">0:00</span><span>Durée</span></div><div><span class="num" id="rpace">–</span><span>Allure moyenne /km</span></div><div><span class="num" id="rcur">–</span><span>Allure actuelle /km</span></div><div><span class="num" id="rdp">0 m</span><span>Dénivelé +</span></div></div>`
       : `<div class="rbig" style="margin-top:10px"><span class="num" id="rtime">0:00</span><span>durée</span></div>`}</div>
@@ -505,6 +505,7 @@ function openRunScreen() {
     m.on('dragstart', () => { r.follow = false; });
     setTimeout(() => m.invalidateSize(), 60);
     if (r.pts.length) redrawLine();
+    gdDraw();
   }
   const hold = $('#hold'); let ht = 0;
   hold.addEventListener('pointerdown', e => { e.preventDefault(); hold.classList.add('p'); ht = setTimeout(() => { $('#lock').classList.remove('on'); hold.classList.remove('p'); }, 1100); });
@@ -561,18 +562,19 @@ function onPos(pos) {
   if (r.st !== 'run' || c.accuracy > 40) return;
   const ts = NATIVE && pos.timestamp ? pos.timestamp : Date.now(), t = (ts - r.t0) / 1000, alt = c.altitude != null && (c.altitudeAccuracy == null || c.altitudeAccuracy < 30) ? Math.round(c.altitude * 10) / 10 : null;
   const P = [Math.round(c.latitude * 1e6) / 1e6, Math.round(c.longitude * 1e6) / 1e6, alt, Math.round(t * 10) / 10, r.seg];
-  const Lp = r.lastP;
-  if (!Lp) { r.pts.push(P); r.lastP = P; feedAlt(alt); redrawLine(); return; }
+  const Lp = r.lastP, talk = [];
+  const voice = () => { if (r.gd) { talk.push(...gdStep(r.gd, [c.latitude, c.longitude], c.accuracy)); gdDraw(); } if (talk.length && !NATIVE && Date.now() - ts < 15000) say(talk.join(' '), true); };
+  if (!Lp) { r.pts.push(P); r.lastP = P; feedAlt(alt); redrawLine(); voice(); return; }
   const d = distM(Lp, P), dt = P[3] - Lp[3];
-  if (d < Math.max(3, c.accuracy * .25)) return;
+  if (d < Math.max(3, c.accuracy * .25)) { voice(); return; }
   if (dt > 0 && d / dt > 9) return;
   r.dist += d; r.pts.push(P); r.lastP = P; feedAlt(alt);
   const act = Math.min(runActive(), r.act + Math.max(0, (ts - r.actAt) / 1000));
   while (r.dist >= (r.splits.length + 1) * 1000) {
     const sp = act - r.lastSplit; r.splits.push(Math.round(sp)); r.lastSplit = act;
-    if (!NATIVE && Date.now() - ts < 15000) say(`${r.splits.length} kilomètre${r.splits.length > 1 ? 's' : ''}. Dernier kilomètre en ${Math.floor(sp / 60)} minutes ${Math.round(sp % 60)}.`); if (!NATIVE) beep(988, .12, 2);
+    talk.push(`${r.splits.length} kilomètre${r.splits.length > 1 ? 's' : ''}. Dernier kilomètre en ${Math.floor(sp / 60)} minutes ${Math.round(sp % 60)}.`); if (!NATIVE) beep(988, .12, 2);
   }
-  redrawLine();
+  voice(); redrawLine();
 }
 function redrawLine() {
   const r = RUN; if (!r.line) return; const segs = [];
@@ -582,12 +584,12 @@ function redrawLine() {
 function runGo() {
   const r = RUN; audio(); if (r.st === 'pre') { r.t0 = Date.now(); }
   r.st = 'run'; r.actAt = Date.now(); runCtl(); wake();
-  say(r.kind === 'ellip' ? 'C\'est parti' : 'C\'est parti. Bonne course !');
+  say(r.kind === 'ellip' ? 'C\'est parti' : r.gd ? `C'est parti pour une boucle de ${nF(Math.round(r.gd.tot / 100) / 10)} kilomètres. Je t'annonce chaque virage.` : 'C\'est parti. Bonne course !');
   if (NATIVE && !r.gps && r.watch == null) startWatch();
-  runTick(); saveLive(); nativeCoach();
+  runTick(); saveLive(); nativeCoach(); nativeGuide(); gdDraw();
 }
 function runPause() { const r = RUN; r.act += (Date.now() - r.actAt) / 1000; r.st = 'pause'; r.actAt = 0; r.seg++; r.lastP = null; r.alt.base = null; r.alt.buf = []; say('Pause'); runCtl(); runTick(); saveLive(); nativeCoach(); }
-function runResume() { const r = RUN; if (NATIVE && r.watch == null) startWatch(); r.st = 'run'; r.actAt = Date.now(); say('On repart'); runCtl(); saveLive(); nativeCoach(); }
+function runResume() { const r = RUN; if (NATIVE && r.watch == null) startWatch(); r.st = 'run'; r.actAt = Date.now(); say('On repart'); runCtl(); saveLive(); nativeCoach(); nativeGuide(); }
 function runTick() {
   const r = RUN; if (!r) return; const act = runActive(), set = (id, v) => { const e = $('#' + id); if (e) e.textContent = v; };
   set('rtime', mmss(act)); set('ltime', mmss(act));
@@ -830,7 +832,7 @@ const ACT = {
   loopPlan, loopGen: () => loopGen(), loopFree: () => { if (LP) { S.cfg.km = LP.km; save(); } LP = null; POSCB = null; closeFull(); startRun('gps', 'free'); }, loopClose: () => { LP = null; closeFull(); render(); },
   loopKm: v => { if (!LP) return; LP.km = Math.max(1, Math.min(30, LP.km + +v)); $('#lpkm').textContent = nF(LP.km); },
   loopKmSet: v => { if (!LP) return; LP.km = +v; $('#lpkm').textContent = nF(LP.km); loopGen(); },
-  loopStart: () => { if (!LP || !LP.route) return; const p = { pts: LP.route.pts, d: Math.round(LP.route.d) }, l = LP.lvl; S.cfg.km = LP.km; save(); LP = null; closeFull(); startRun('gps', l, null, p); },
+  loopStart: () => { if (!LP || !LP.route) return; const p = { pts: LP.route.pts, d: Math.round(LP.route.d), ins: mkInstr(LP.route.pts, LP.route.steps || []) }, l = LP.lvl; S.cfg.km = LP.km; save(); LP = null; closeFull(); startRun('gps', l, null, p); },
   startGym: v => startGym(v),
   genSheet, genFocus: v => { GS.f = v; genMake(); genDraw(); }, genDur: v => { GS.m = +v; genMake(); genDraw(); }, genAgain: () => { genMake(); genDraw(); },
   genGo: () => { S.gen = clone(GS.t); GS.t = null; save(); startGym('gen'); },
@@ -915,6 +917,91 @@ const ACT = {
     const u = URL.createObjectURL(file), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000);
   }
 };
+/* ---------- guidage vocal sur la boucle ---------- */
+// Les virages viennent de l'itinéraire (OSRM) ; leur sens et leur angle sont recalculés
+// sur le tracé, pour ignorer les petits décalages et regrouper les virages rapprochés.
+const STREET = /^(rue|avenue|boulevard|place|quai|chemin|allée|impasse|route|passerelle|pont|cours|square|promenade|sentier|voie|montée|esplanade|parvis|rampe|traverse|ruelle|passage|mail|digue|côte|sente)\b/i;
+const cumOf = P => { const c = [0]; for (let i = 1; i < P.length; i++) c.push(c[i - 1] + distM(P[i - 1], P[i])); return c; };
+function ptAt(P, C, d) { d = Math.max(0, Math.min(C[C.length - 1], d)); let i = 1; while (i < C.length - 1 && C[i] < d) i++; const f = (d - C[i - 1]) / Math.max(.01, C[i] - C[i - 1]); return [P[i - 1][0] + (P[i][0] - P[i - 1][0]) * f, P[i - 1][1] + (P[i][1] - P[i - 1][1]) * f]; }
+function bearing(a, b) { const r = Math.PI / 180, la1 = a[0] * r, la2 = b[0] * r, dl = (b[1] - a[1]) * r; return Math.atan2(Math.sin(dl) * Math.cos(la2), Math.cos(la1) * Math.sin(la2) - Math.sin(la1) * Math.cos(la2) * Math.cos(dl)) / r; }
+function turnOf(P, C, c0, c1) { let d = bearing(ptAt(P, C, c1), ptAt(P, C, c1 + 20)) - bearing(ptAt(P, C, c0 - 20), ptAt(P, C, c0)); while (d > 180) d -= 360; while (d <= -180) d += 360; return d; }
+function mkInstr(P, steps) {
+  if (!P || P.length < 2) return []; const C = cumOf(P), tot = C[C.length - 1], cand = []; let idx = 0;
+  for (const st of steps) {
+    const m = st.maneuver; if (!m || !m.location) continue; const loc = [m.location[1], m.location[0]];
+    let bi = idx, bd = 1e9; for (let k = idx; k < Math.min(P.length, idx + 600); k++) { const d = distM(P[k], loc); if (d < bd) { bd = d; bi = k; } if (bd < .5) break; }
+    if (bd > 30) continue; idx = bi; const at = C[bi]; if (at < 15 || at > tot - 15) continue;
+    cand.push({ at, fork: m.type === 'fork', name: STREET.test(st.name || '') ? st.name : '' });
+  }
+  const cl = []; for (const c of cand) { const L = cl[cl.length - 1]; if (L && c.at - L.c1 <= 25) { L.c1 = c.at; L.fork = L.fork || c.fork; if (c.name) L.name = c.name; } else cl.push({ c0: c.at, c1: c.at, fork: c.fork, name: c.name }); }
+  const ins = [];
+  for (const k of cl) {
+    const d = turnOf(P, C, k.c0, k.c1), a = Math.abs(d), sd = d > 0 ? 'à droite' : 'à gauche'; let t, s;
+    if (a >= 155) { t = 'fais demi-tour'; s = 'demi-tour'; } else if (a >= 120) { t = 'tourne bien ' + sd; s = 'bien ' + sd; } else if (a >= 55) { t = 'tourne ' + sd; s = sd; } else if (a >= 25) { t = 'prends légèrement ' + sd; s = 'légèrement ' + sd; } else if (k.fork && a >= 8) { t = 'garde ' + (d > 0 ? 'la droite' : 'la gauche'); s = t; } else continue;
+    ins.push({ at: Math.round((k.c0 + k.c1) / 2), d: Math.round(d), t, s, name: k.name });
+  }
+  ins.forEach((x, i) => {
+    const nx = ins[i + 1], nm = x.name ? ', ' + x.name : '';
+    x.now = cap(x.t) + nm + (nx && nx.at - x.at < 45 ? ', puis tout de suite ' + nx.s : '') + '.';
+    x.pre = 'Dans {d} mètres, ' + x.t + nm + '.'; x.pf = !(i > 0 && x.at - ins[i - 1].at < 90);
+  });
+  return ins;
+}
+const GMSG = { off: 'Tu as quitté la boucle. Je continue d\'enregistrer ta course.', back: 'Te revoilà sur la boucle.', last: 'Plus qu\'un kilomètre avant la fin de la boucle.', fin: 'Boucle terminée, bravo ! Tu peux arrêter l\'enregistrement.' };
+function gdNew(plan) { const P = plan.pts, C = cumOf(P); return { P, C, tot: C[C.length - 1], ins: plan.ins || [], prog: 0, off: false, offN: 0, done: {}, last: false, fin: false }; }
+function gdProj(G, X, from, to, near) {
+  const k0 = Math.cos(X[0] * Math.PI / 180) * 111320, k1 = 110540, all = []; let best = null;
+  for (let i = 1; i < G.P.length; i++) {
+    if (G.C[i] < from || G.C[i - 1] > to) continue; const A = G.P[i - 1], B = G.P[i];
+    const ax = (A[1] - X[1]) * k0, ay = (A[0] - X[0]) * k1, dx = (B[1] - A[1]) * k0, dy = (B[0] - A[0]) * k1, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0, d = Math.hypot(ax + dx * t, ay + dy * t), c = { d, at: G.C[i - 1] + (G.C[i] - G.C[i - 1]) * t };
+    all.push(c); if (!best || d < best.d) best = c;
+  }
+  if (!best || near == null) return best;
+  let sel = best; for (const c of all) if (Math.abs(c.at - best.at) > 30 && c.d <= Math.min(30, best.d + 8) && Math.abs(c.at - near) < Math.abs(sel.at - near)) sel = c;
+  return sel;
+}
+// Avance sur la boucle à chaque position GPS ; renvoie les phrases à dire.
+function gdStep(G, X, acc) {
+  const out = []; if (!G || acc > 35) return out;
+  let m = gdProj(G, X, G.prog - 40, G.prog + 300, G.prog + 5);
+  if (m && m.d <= 30) G.cand = null;
+  else {
+    const g = gdProj(G, X, G.prog - 40, Infinity); m = null;
+    if (!g || g.d > 25) G.cand = null;
+    else if (G.cand && g.at >= G.cand.a - 8 && g.at - G.cand.a < 150) { G.cand.a = g.at; if (g.at - G.cand.a0 >= 15) { m = g; G.cand = null; } }
+    else G.cand = { a0: g.at, a: g.at };
+  }
+  if (!m) { G.offN++; if (!G.off && G.offN >= 3) { G.off = true; G.re = null; out.push(GMSG.off); } return out; }
+  G.offN = 0;
+  if (G.off) {
+    if (G.re && m.at >= G.re.a - 8) G.re.a = Math.max(G.re.a, m.at); else G.re = { a0: m.at, a: m.at };
+    if (G.re.a - G.re.a0 < 10) { G.prog = Math.max(G.prog, m.at); return out; }
+    G.off = false; G.re = null; out.push(GMSG.back);
+  }
+  const jump = m.at - G.prog > 300; G.prog = Math.max(G.prog, m.at);
+  G.ins.forEach((x, i) => {
+    if ((G.done[i] || 0) >= 2) return; const d = x.at - G.prog;
+    if (d < -10 || (jump && d < 0)) { G.done[i] = 2; return; }
+    if (d <= 14) { out.push(x.now); G.done[i] = 2; }
+    else if (d <= 60 && d > 35 && x.pf && !G.done[i]) { out.push(x.pre.replace('{d}', Math.round(d / 10) * 10)); G.done[i] = 1; }
+  });
+  if (!G.last && G.tot > 2000 && G.tot - G.prog <= 1000 && G.prog > 300) { G.last = true; out.push(GMSG.last); }
+  if (!G.fin && G.tot - G.prog <= 25 && G.prog > G.tot * .6) { G.fin = true; out.push(GMSG.fin); }
+  return out;
+}
+function gdDraw() {
+  const r = RUN, el = $('#gd'); if (!el || !r || !r.gd) return; const G = r.gd;
+  if (r.st === 'pre') { el.innerHTML = `<span class="ga">${ic('loop')}</span><b>Boucle de ${kmF(G.tot)} km<small>Je t'annonce chaque virage à voix haute</small></b>`; return; }
+  if (G.fin) { el.innerHTML = `<span class="ga">${ic('check')}</span><b>Boucle terminée<small>Tu peux arrêter l'enregistrement</small></b>`; return; }
+  if (G.off) { el.innerHTML = `<span class="ga off">${ic('loc')}</span><b>Hors de la boucle<small>L'enregistrement continue</small></b>`; return; }
+  const i = G.ins.findIndex((x, k) => (G.done[k] || 0) < 2 && x.at - G.prog > -10), x = G.ins[i];
+  if (!x) { el.innerHTML = `<span class="ga"><svg viewBox="0 0 24 24"><path d="M12 20V5M5 11l7-7 7 7"/></svg></span><b>Tout droit jusqu'à l'arrivée<small>Encore ${kmF(Math.max(0, G.tot - G.prog))} km</small></b>`; return; }
+  const dd = Math.max(0, x.at - G.prog), rot = Math.max(-150, Math.min(150, x.d));
+  el.innerHTML = `<span class="ga"><svg viewBox="0 0 24 24" style="transform:rotate(${Math.abs(x.d) >= 155 ? 180 : rot}deg)"><path d="M12 20V5M5 11l7-7 7 7"/></svg></span><b>${dd >= 1000 ? kmF(dd) + ' km' : Math.round(dd / 10) * 10 + ' m'}<small>${esc(cap(x.t))}${x.name ? ' · ' + esc(x.name) : ''}</small></b>`;
+}
+function nativeGuide() { const r = RUN; if (!NATIVE || !r || !r.plan || !r.plan.ins) return; const P = r.plan.pts; try { RC.guide({ sig: P.length + ':' + r.plan.d + ':' + P[0].join(','), flat: P.flat(), cum: cumOf(P), ins: r.plan.ins.map(x => ({ at: x.at, now: x.now, pre: x.pre, pf: x.pf })), msg: GMSG }).catch(() => { }); } catch (e) { } }
+
 /* ---------- boucle proposée autour de moi ---------- */
 let LP = null;
 const ROUTER = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/';
@@ -941,13 +1028,14 @@ function dest(p, brg, m) { const R = 6371e3, d = m / R, b = brg * Math.PI / 180,
 async function loopTry(start, km, brg, rad) {
   const C = dest(start, brg, rad), wps = [1, 2, 3].map(k => dest(C, (brg + 180 + k * 90) % 360, rad));
   const pts = [start, ...wps, start].map(p => p[1].toFixed(6) + ',' + p[0].toFixed(6)).join(';');
-  const r = await fetch(ROUTER + pts + '?overview=full&geometries=geojson&continue_straight=false'); if (!r.ok) throw new Error('route');
+  const r = await fetch(ROUTER + pts + '?overview=full&geometries=geojson&continue_straight=false&steps=true'); if (!r.ok) throw new Error('route');
   const j = await r.json(); if (!j.routes || !j.routes.length) throw new Error('route');
   const P = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
   // part du parcours empruntée deux fois (allers-retours) : on préfère les vraies boucles
   const cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + distM(P[i - 1], P[i]));
   let dup = 0; for (let i = 1; i < P.length; i++) { for (let k = 0; k < P.length; k += 2) if (Math.abs(cum[k] - cum[i]) > 250 && distM(P[i], P[k]) < 20) { dup += cum[i] - cum[i - 1]; break; } }
-  return { d: j.routes[0].distance, pts: P, dup: dup / Math.max(1, cum[cum.length - 1]) };
+  const steps = []; for (const lg of j.routes[0].legs || []) for (const st of lg.steps || []) steps.push(st);
+  return { d: j.routes[0].distance, pts: P, dup: dup / Math.max(1, cum[cum.length - 1]), steps };
 }
 async function loopGen() {
   if (!LP || !LP.pos || LP.busy) return; LP.busy = true; LP.n++;

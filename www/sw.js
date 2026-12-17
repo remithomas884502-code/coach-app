@@ -1,5 +1,5 @@
 /* Service worker : l'appli fonctionne hors ligne (les cartes ont besoin du réseau). */
-const V = 'coach-v4';
+const V = 'coach-v5';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/data.js', 'js/hero.js', 'js/game.js', 'js/app.js',
   'lib/leaflet/leaflet.js', 'lib/leaflet/leaflet.css',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-latin-700-normal.woff2',

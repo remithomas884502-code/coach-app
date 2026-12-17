@@ -424,3 +424,9 @@ svg.inl{width:1.15em;height:1.15em;display:inline-block;vertical-align:-.2em}
 .gi .t{flex:1;min-width:0}
 .gi .t b{display:block;font-size:15.5px;line-height:1.2}
 .gi .t span{font-size:13px;color:var(--mut)}
+.gd{position:absolute;left:10px;right:10px;top:10px;z-index:500;display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:18px;background:var(--blue2);color:#fff;box-shadow:0 10px 24px -12px rgba(15,111,140,.8)}
+.gd .ga{flex:none;width:42px;height:42px;border-radius:13px;background:rgba(255,255,255,.16);display:grid;place-items:center}
+.gd .ga.off{background:var(--acc)}
+.gd .ga svg{width:28px;height:28px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .3s}
+.gd b{font:700 24px/1.05 var(--cond);letter-spacing:.2px}
+.gd small{display:block;font:600 15px/1.25 Barlow,system-ui,sans-serif;opacity:.92;margin-top:2px}
