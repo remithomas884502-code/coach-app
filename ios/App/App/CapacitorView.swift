@@ -66,6 +66,7 @@ public class RunCoachPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDeleg
     private var gIns: [Turn] = []
     private var gMsg: [String: String] = [:]
     private var gSig = ""
+    private var gOn = true
     private var gProg: Double = 0
     private var gOff = false
     private var gOffN = 0
@@ -251,8 +252,10 @@ public class RunCoachPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDeleg
 
     /// Reçoit la boucle proposée et ses consignes (« Dans 50 mètres, tourne à droite »).
     /// Tant que la boucle ne change pas, l'avancement est conservé (pause, reprise).
+    /// `on` coupe ou réactive la voix du guidage ; l'avancement continue d'être suivi.
     @objc func guide(_ call: CAPPluginCall) {
         let sig = call.getString("sig", "")
+        let on = call.getBool("on", true)
         let flat = call.getArray("flat", []).compactMap { num($0) }
         var P: [(lat: Double, lng: Double)] = []
         var i = 0
@@ -276,6 +279,7 @@ public class RunCoachPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDeleg
         if let m = call.getObject("msg") { for (k, v) in m { if let t = v as? String { msg[k] = t } } }
         let fP = P, fC = C, fIns = ins, fMsg = msg
         DispatchQueue.main.async {
+            self.gOn = on
             if fP.count >= 2 && (sig != self.gSig || self.gP.isEmpty) {
                 self.gSig = sig
                 self.gP = fP
@@ -379,7 +383,7 @@ public class RunCoachPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDeleg
         }
         let text = out.filter { !$0.isEmpty }.joined(separator: " ")
         // Une position reçue en retard ne fait plus parler : la consigne serait périmée.
-        if !text.isEmpty && -l.timestamp.timeIntervalSinceNow < 15 { say(text) }
+        if gOn && !text.isEmpty && -l.timestamp.timeIntervalSinceNow < 15 { say(text) }
     }
 
     // MARK: - Voix
@@ -404,10 +408,23 @@ public class RunCoachPlugin: CAPPlugin, CAPBridgedPlugin, CLLocationManagerDeleg
         synth.speak(u)
     }
 
-    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        if !synthesizer.isSpeaking {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    /// La musique des autres applis (YouTube Music, Spotify…) est baissée pendant l'annonce
+    /// (.duckOthers), puis remonte : on rend le son un court instant après la dernière phrase,
+    /// sinon iOS peut refuser de le rendre et la musique resterait basse.
+    private func releaseAudio() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            if !self.synth.isSpeaking {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
         }
+    }
+
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        releaseAudio()
+    }
+
+    public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        releaseAudio()
     }
 
     // MARK: - Divers

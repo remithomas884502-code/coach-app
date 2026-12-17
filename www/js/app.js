@@ -19,6 +19,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 
 /* ---------- icônes ---------- */
 const IC = {
+  spk: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>', spkx: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9.5l5 5M22 9.5l-5 5"/>',
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   play: '<path d="M7 4.5v15l12.5-7.5z" fill="currentColor" stroke="none"/>',
@@ -400,6 +401,7 @@ function settingsForm() {
   <label class="field" style="margin-top:12px">Début du programme<input type="date" id="sh_start" value="${c.start}"></label>
   <label class="toggle">Continuer après 12 semaines<input type="checkbox" id="sh_cont" ${c.cont ? 'checked' : ''}></label>
   <label class="toggle">Annonces vocales<input type="checkbox" id="sh_voice" ${c.voice ? 'checked' : ''}></label>
+  <label class="toggle">Guidage des virages en course<input type="checkbox" id="sh_guide" ${c.guide !== false ? 'checked' : ''}></label>
   <label class="toggle">Bips sonores<input type="checkbox" id="sh_beep" ${c.beep ? 'checked' : ''}></label>
   <div class="acts"><button class="btn acc wide" data-a="settingsSave">Enregistrer</button><button class="btn soft wide" data-a="wipe">Tout effacer</button></div>`);
 }
@@ -491,7 +493,7 @@ function startRun(mode, lvl, planDate, plan) {
 }
 function openRunScreen() {
   const r = RUN, ell = r.kind === 'ellip';
-  openFull(`${r.gps ? `<div class="rmap"><div id="rmapL" style="height:100%"></div><div class="gpsq" id="gpsq"><i></i><span>Recherche GPS…</span></div><button class="xbtn rclose" data-a="runQuit" aria-label="Fermer">${ic('x')}</button><button class="recenter" data-a="recenter" aria-label="Recentrer">${ic('loc')}</button>${r.gd ? '<div class="gd" id="gd"></div>' : ''}</div>` : `<div class="fhead"><span style="width:44px"></span><h3>${ell ? 'Elliptique' : 'Course sans GPS'}</h3><button class="xbtn" data-a="runQuit" aria-label="Fermer">${ic('x')}</button></div><div class="gpic ${ell ? '' : 'run'}" style="aspect-ratio:5/2.6">${figSVG(ell ? 'ellip' : 'run')}</div>`}
+  openFull(`${r.gps ? `<div class="rmap"><div id="rmapL" style="height:100%"></div><div class="gpsq" id="gpsq"><i></i><span>Recherche GPS…</span></div><button class="xbtn rclose" data-a="runQuit" aria-label="Fermer">${ic('x')}</button><button class="recenter" data-a="recenter" aria-label="Recentrer">${ic('loc')}</button>${r.gd ? '<button class="gd" id="gd" data-a="gdTog"><span class="gdt" id="gdt"></span><span class="gv" id="gdv"></span></button>' : ''}</div>` : `<div class="fhead"><span style="width:44px"></span><h3>${ell ? 'Elliptique' : 'Course sans GPS'}</h3><button class="xbtn" data-a="runQuit" aria-label="Fermer">${ic('x')}</button></div><div class="gpic ${ell ? '' : 'run'}" style="aspect-ratio:5/2.6">${figSVG(ell ? 'ellip' : 'run')}</div>`}
   <div class="rstats">${r.gps ? `<div class="rbig"><span class="num" id="rdist">0,00</span><span>kilomètres</span></div>
   <div class="rgrid"><div><span class="num" id="rtime">0:00</span><span>Durée</span></div><div><span class="num" id="rpace">–</span><span>Allure moyenne /km</span></div><div><span class="num" id="rcur">–</span><span>Allure actuelle /km</span></div><div><span class="num" id="rdp">0 m</span><span>Dénivelé +</span></div></div>`
       : `<div class="rbig" style="margin-top:10px"><span class="num" id="rtime">0:00</span><span>durée</span></div>`}</div>
@@ -563,7 +565,7 @@ function onPos(pos) {
   const ts = NATIVE && pos.timestamp ? pos.timestamp : Date.now(), t = (ts - r.t0) / 1000, alt = c.altitude != null && (c.altitudeAccuracy == null || c.altitudeAccuracy < 30) ? Math.round(c.altitude * 10) / 10 : null;
   const P = [Math.round(c.latitude * 1e6) / 1e6, Math.round(c.longitude * 1e6) / 1e6, alt, Math.round(t * 10) / 10, r.seg];
   const Lp = r.lastP, talk = [];
-  const voice = () => { if (r.gd) { talk.push(...gdStep(r.gd, [c.latitude, c.longitude], c.accuracy)); gdDraw(); } if (talk.length && !NATIVE && Date.now() - ts < 15000) say(talk.join(' '), true); };
+  const voice = () => { if (r.gd) { const g = gdStep(r.gd, [c.latitude, c.longitude], c.accuracy); if (guideOn()) talk.push(...g); gdDraw(); } if (talk.length && !NATIVE && Date.now() - ts < 15000) say(talk.join(' '), true); };
   if (!Lp) { r.pts.push(P); r.lastP = P; feedAlt(alt); redrawLine(); voice(); return; }
   const d = distM(Lp, P), dt = P[3] - Lp[3];
   if (d < Math.max(3, c.accuracy * .25)) { voice(); return; }
@@ -584,7 +586,7 @@ function redrawLine() {
 function runGo() {
   const r = RUN; audio(); if (r.st === 'pre') { r.t0 = Date.now(); }
   r.st = 'run'; r.actAt = Date.now(); runCtl(); wake();
-  say(r.kind === 'ellip' ? 'C\'est parti' : r.gd ? `C'est parti pour une boucle de ${nF(Math.round(r.gd.tot / 100) / 10)} kilomètres. Je t'annonce chaque virage.` : 'C\'est parti. Bonne course !');
+  say(r.kind === 'ellip' ? 'C\'est parti' : r.gd ? `C'est parti pour une boucle de ${nF(Math.round(r.gd.tot / 100) / 10)} kilomètres.${guideOn() ? ' Je t\'annonce chaque virage.' : ''}` : 'C\'est parti. Bonne course !');
   if (NATIVE && !r.gps && r.watch == null) startWatch();
   runTick(); saveLive(); nativeCoach(); nativeGuide(); gdDraw();
 }
@@ -832,12 +834,13 @@ const ACT = {
   loopPlan, loopGen: () => loopGen(), loopFree: () => { if (LP) { S.cfg.km = LP.km; save(); } LP = null; POSCB = null; closeFull(); startRun('gps', 'free'); }, loopClose: () => { LP = null; closeFull(); render(); },
   loopKm: v => { if (!LP) return; LP.km = Math.max(1, Math.min(30, LP.km + +v)); $('#lpkm').textContent = nF(LP.km); },
   loopKmSet: v => { if (!LP) return; LP.km = +v; $('#lpkm').textContent = nF(LP.km); loopGen(); },
-  loopStart: () => { if (!LP || !LP.route) return; const p = { pts: LP.route.pts, d: Math.round(LP.route.d), ins: mkInstr(LP.route.pts, LP.route.steps || []) }, l = LP.lvl; S.cfg.km = LP.km; save(); LP = null; closeFull(); startRun('gps', l, null, p); },
+  loopStart: () => { if (!LP || !LP.route) return; const gi = $('#lpguide'); if (gi) { S.cfg.guide = gi.checked; save(); } const p = { pts: LP.route.pts, d: Math.round(LP.route.d), ins: mkInstr(LP.route.pts, LP.route.steps || []) }, l = LP.lvl; S.cfg.km = LP.km; save(); LP = null; closeFull(); startRun('gps', l, null, p); },
   startGym: v => startGym(v),
   genSheet, genFocus: v => { GS.f = v; genMake(); genDraw(); }, genDur: v => { GS.m = +v; genMake(); genDraw(); }, genAgain: () => { genMake(); genDraw(); },
   genGo: () => { S.gen = clone(GS.t); GS.t = null; save(); startGym('gen'); },
   genKeep: () => { const t = { ...clone(GS.t), id: uid(), n: GS.t.d + ' · ' + frD(todayISO(), { day: 'numeric', month: 'short' }), custom: true }; S.tpls.push(t); save(); toast('Ajoutée à tes séances : ' + t.n); },
   exInfoGen: v => exInfo(v, true),
+  gdTog: () => { S.cfg.guide = !guideOn(); save(); nativeGuide(); gdDraw(); toast(guideOn() ? 'Guidage vocal activé' : 'Guidage vocal coupé. L\'enregistrement continue.'); if (guideOn() && !NATIVE) say('Guidage activé'); },
   runGo: () => { if (RUN.gps && (!RUN.fix || RUN.acc > 50) && !RUN.force) { RUN.force = true; toast('GPS encore imprécis. Touche à nouveau pour partir quand même.'); return; } runGo(); },
   runPause, runResume, runEnd: runEndSheet, runSave, runDiscard,
   runLock: () => { $('#lock').classList.add('on'); },
@@ -907,7 +910,7 @@ const ACT = {
     save(); closeFull(); CAL = null; render(); toast(`${S.av.name} est prêt !`);
   },
   welcomeImport: () => backupSheet(),
-  settingsSave: () => { const c = S.cfg; c.h = +$('#sh_h').value || c.h; c.kg0 = +String($('#sh_kg').value).replace(',', '.') || c.kg0; c.age = +$('#sh_age').value || c.age; c.start = $('#sh_start').value || c.start; c.cont = $('#sh_cont').checked; c.voice = $('#sh_voice').checked; c.beep = $('#sh_beep').checked; save(); closeSheet(); CAL = null; render(); toast('Réglages enregistrés'); },
+  settingsSave: () => { const c = S.cfg; c.h = +$('#sh_h').value || c.h; c.kg0 = +String($('#sh_kg').value).replace(',', '.') || c.kg0; c.age = +$('#sh_age').value || c.age; c.start = $('#sh_start').value || c.start; c.cont = $('#sh_cont').checked; c.voice = $('#sh_voice').checked; c.guide = $('#sh_guide').checked; c.beep = $('#sh_beep').checked; save(); closeSheet(); CAL = null; render(); toast('Réglages enregistrés'); },
   wipe: () => sheet(`<h2>Tout effacer ?</h2><p class="mut">Toutes tes séances, pesées, trophées et réglages seront supprimés de ce téléphone. Exporte une sauvegarde avant si tu veux les garder.</p><div class="acts"><button class="btn wide" style="background:#e2362f;color:#fff" data-a="wipeDo">Tout effacer</button><button class="btn soft wide" data-a="close">Annuler</button></div>`),
   wipeDo: async () => { S = DEF(); await DB.clear('routes'); save(); closeSheet(); go('home'); toast('Données effacées'); welcome(); },
   export: async () => {
@@ -948,6 +951,7 @@ function mkInstr(P, steps) {
   return ins;
 }
 const GMSG = { off: 'Tu as quitté la boucle. Je continue d\'enregistrer ta course.', back: 'Te revoilà sur la boucle.', last: 'Plus qu\'un kilomètre avant la fin de la boucle.', fin: 'Boucle terminée, bravo ! Tu peux arrêter l\'enregistrement.' };
+const guideOn = () => S.cfg.guide !== false;
 function gdNew(plan) { const P = plan.pts, C = cumOf(P); return { P, C, tot: C[C.length - 1], ins: plan.ins || [], prog: 0, off: false, offN: 0, done: {}, last: false, fin: false }; }
 function gdProj(G, X, from, to, near) {
   const k0 = Math.cos(X[0] * Math.PI / 180) * 111320, k1 = 110540, all = []; let best = null;
@@ -991,8 +995,11 @@ function gdStep(G, X, acc) {
   return out;
 }
 function gdDraw() {
-  const r = RUN, el = $('#gd'); if (!el || !r || !r.gd) return; const G = r.gd;
-  if (r.st === 'pre') { el.innerHTML = `<span class="ga">${ic('loop')}</span><b>Boucle de ${kmF(G.tot)} km<small>Je t'annonce chaque virage à voix haute</small></b>`; return; }
+  const r = RUN; let el = $('#gd'); if (!el || !r || !r.gd) return; const G = r.gd;
+  el.classList.toggle('mute', !guideOn()); el.setAttribute('aria-label', guideOn() ? 'Couper le guidage vocal' : 'Activer le guidage vocal');
+  const sp = $('#gdv'); if (sp) sp.innerHTML = ic(guideOn() ? 'spk' : 'spkx');
+  el = $('#gdt'); if (!el) return;
+  if (r.st === 'pre') { el.innerHTML = `<span class="ga">${ic('loop')}</span><b>Boucle de ${kmF(G.tot)} km<small>${guideOn() ? 'Je t\'annonce chaque virage à voix haute' : 'Guidage vocal coupé'}</small></b>`; return; }
   if (G.fin) { el.innerHTML = `<span class="ga">${ic('check')}</span><b>Boucle terminée<small>Tu peux arrêter l'enregistrement</small></b>`; return; }
   if (G.off) { el.innerHTML = `<span class="ga off">${ic('loc')}</span><b>Hors de la boucle<small>L'enregistrement continue</small></b>`; return; }
   const i = G.ins.findIndex((x, k) => (G.done[k] || 0) < 2 && x.at - G.prog > -10), x = G.ins[i];
@@ -1000,7 +1007,7 @@ function gdDraw() {
   const dd = Math.max(0, x.at - G.prog), rot = Math.max(-150, Math.min(150, x.d));
   el.innerHTML = `<span class="ga"><svg viewBox="0 0 24 24" style="transform:rotate(${Math.abs(x.d) >= 155 ? 180 : rot}deg)"><path d="M12 20V5M5 11l7-7 7 7"/></svg></span><b>${dd >= 1000 ? kmF(dd) + ' km' : Math.round(dd / 10) * 10 + ' m'}<small>${esc(cap(x.t))}${x.name ? ' · ' + esc(x.name) : ''}</small></b>`;
 }
-function nativeGuide() { const r = RUN; if (!NATIVE || !r || !r.plan || !r.plan.ins) return; const P = r.plan.pts; try { RC.guide({ sig: P.length + ':' + r.plan.d + ':' + P[0].join(','), flat: P.flat(), cum: cumOf(P), ins: r.plan.ins.map(x => ({ at: x.at, now: x.now, pre: x.pre, pf: x.pf })), msg: GMSG }).catch(() => { }); } catch (e) { } }
+function nativeGuide() { const r = RUN; if (!NATIVE || !r || !r.plan || !r.plan.ins) return; const P = r.plan.pts; try { RC.guide({ on: guideOn(), sig: P.length + ':' + r.plan.d + ':' + P[0].join(','), flat: P.flat(), cum: cumOf(P), ins: r.plan.ins.map(x => ({ at: x.at, now: x.now, pre: x.pre, pf: x.pf })), msg: GMSG }).catch(() => { }); } catch (e) { } }
 
 /* ---------- boucle proposée autour de moi ---------- */
 let LP = null;
@@ -1015,6 +1022,7 @@ function loopPlan(v, km) {
   <div class="chips lpch">${[2, 3, 4, 5, 7, 10].map(k => `<button class="chip" data-a="loopKmSet" data-v="${k}">${k} km</button>`).join('')}</div>
   <div id="lpinfo" class="lpinfo"></div>
   <div class="grid2" id="lpbtns"><button class="btn soft" data-a="loopGen" id="lpgen">${ic('refresh')} Proposer</button><button class="btn acc" data-a="loopStart" id="lpgo" disabled>${ic('play')} C'est parti</button></div>
+  <label class="toggle lpg">Guidage vocal des virages<input type="checkbox" id="lpguide" ${guideOn() ? 'checked' : ''}></label>
   <div class="lpfree"><button data-a="loopFree">${ic('run')} Course libre, sans boucle</button>${NATIVE ? '' : `<button data-a="lockHelp">${ic('lock')} Téléphone en poche</button>`}</div></div></div>`);
   const m = mkMap('lpmapL'); LP.map = m; m.setView([46.6, 2.4], 5); setTimeout(() => m.invalidateSize(), 60);
   getPos().then(pos => {

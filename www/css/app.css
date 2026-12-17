@@ -430,3 +430,10 @@ svg.inl{width:1.15em;height:1.15em;display:inline-block;vertical-align:-.2em}
 .gd .ga svg{width:28px;height:28px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;transition:transform .3s}
 .gd b{font:700 24px/1.05 var(--cond);letter-spacing:.2px}
 .gd small{display:block;font:600 15px/1.25 Barlow,system-ui,sans-serif;opacity:.92;margin-top:2px}
+button.gd{font:inherit;text-align:left;border:0;cursor:pointer}
+.gd .gdt{flex:1;display:flex;align-items:center;gap:12px}
+.gd .gv{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.14)}
+.gd .gv svg{width:20px;height:20px;stroke-width:2.2}
+.gd.mute{background:#5d5670}
+.gd.mute .gv{background:var(--acc)}
+.lpg{min-height:46px;margin:2px 0 6px}
