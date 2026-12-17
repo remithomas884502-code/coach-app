@@ -79,29 +79,23 @@ function basePlan(t) {
   const i = progIdx(t); if (i < 0) return null; if (i >= 84 && !S.cfg.cont) return null;
   const w = Math.floor(i / 7), d = i % 7;
   if (d === 6) return { t: 'rest' };
-  if (d % 2 === 0) return { t: 'run', lvl: Math.min(w, RUN_LV.length - 1) };
-  return { t: 'gym', tpl: (w % 2 === 0 ? 'ABA' : 'BAB')[(d - 1) / 2] };
+  if (d % 2 === 0) return { t: 'run' };
+  return { t: 'gym', tpl: GYM_ROT[(w * 3 + (d - 1) / 2) % GYM_ROT.length] };
 }
 const planOf = t => (S.plan[t] !== undefined ? S.plan[t] : basePlan(t));
 const progWeek = t => Math.max(0, Math.floor(progIdx(t) / 7));
 const actsOn = t => S.acts.filter(a => a.date === t).sort((a, b) => a.at - b.at);
-const tplById = id => S.tpls.find(t => t.id === id);
+const tplById = id => id === 'gen' ? S.gen : S.tpls.find(t => t.id === id);
+const tplMin = t => Math.round(((t.warm ? 300 : 0) + (t.fin ? 600 : 0) + t.items.reduce((a, i) => a + i.sets * ((EX[i.ex]?.timed ? (EX[i.ex].sec || 30) : 40) + i.rest), 0)) / 60 / 5) * 5;
 function planDone(t) { const p = planOf(t); if (!p || p.t === 'rest') return false; return actsOn(t).some(a => a.t === p.t || (p.t === 'run' && a.t === 'ellip')); }
 const PLANP = { planned: t => { const p = planOf(t); return p && p.t !== 'rest' ? p : null; }, progWeek: wk => Math.floor(progIdx(wk) / 7) };
 const game = () => GC || (GC = runGame(S, PLANP));
-function runDesc(l) { const [r, w, n] = RUN_LV[l]; return n === 1 ? `${r} min de course continue` : `${n} × (${nF(r)} min course / ${nF(w)} min marche)`; }
 function planName(p) { if (!p) return 'Libre'; if (p.t === 'run') return 'Course'; if (p.t === 'gym') return tplById(p.tpl)?.n || 'Muscu'; if (p.t === 'ellip') return 'Elliptique'; return 'Repos'; }
 function planDesc(p) {
-  if (!p) return ''; if (p.t === 'run') return 'Niveau ' + (p.lvl + 1) + ' · ' + runDesc(p.lvl);
+  if (!p) return ''; if (p.t === 'run') return p.km ? 'Boucle de ' + nF(p.km) + ' km autour de toi' : 'Choisis tes km, je te propose une boucle';
   if (p.t === 'gym') { const t = tplById(p.tpl); return t ? (t.d ? t.d + ' · ' : '') + t.items.length + ' exercices' : ''; }
   if (p.t === 'ellip') return (p.min || 30) + ' min à allure modérée'; return 'Récupération : marche tranquille ou étirements';
 }
-function runPhases(l) {
-  if (l == null) return null; const [r, w, n] = RUN_LV[l], P = [{ m: 'walk', s: 300, l: 'Échauffement : marche rapide' }];
-  for (let j = 0; j < n; j++) { P.push({ m: 'run', s: r * 60, l: n > 1 ? `Course ${j + 1} / ${n}` : 'Course continue' }); if (w && j < n - 1) P.push({ m: 'walk', s: w * 60, l: 'Marche de récupération' }); }
-  P.push({ m: 'walk', s: 300, l: 'Retour au calme : marche lente' }); return P;
-}
-const phasesTotal = P => P.reduce((a, p) => a + p.s, 0);
 
 /* ---------- son, voix, écran allumé ---------- */
 let AC = null, WL = null;
@@ -174,7 +168,7 @@ function scrHome() {
   <div class="bar" style="margin:-6px 0 16px"><i style="width:${A.a / A.b * 100}%"></i></div>
   ${card}
   <div class="sec"><h2>Lancer</h2></div>
-  <div class="quick"><button data-a="runMenu" data-v="gps"><span class="ic run">${ic('run')}</span>Course GPS</button><button data-a="gymMenu"><span class="ic gym">${ic('dumb')}</span>Muscu</button><button data-a="runMenu" data-v="ellip"><span class="ic ellip">${ic('ellip')}</span>Elliptique</button><button data-a="manual"><span class="ic rest">${ic('edit')}</span>Saisir</button></div>
+  <div class="quick"><button data-a="runMenu" data-v="gps"><span class="ic run">${ic('run')}</span>Course</button><button data-a="gymMenu"><span class="ic gym">${ic('dumb')}</span>Muscu</button><button data-a="runMenu" data-v="ellip"><span class="ic ellip">${ic('ellip')}</span>Elliptique</button><button data-a="manual"><span class="ic rest">${ic('edit')}</span>Saisir</button></div>
   <div class="sec"><h2>Défis de la semaine</h2><span class="sm mut">Se renouvellent lundi</span></div>${chalBlock(mondayOf(t))}
   <div class="sec"><h2>Cette semaine</h2><button data-a="tab" data-v="cal">Calendrier</button></div>${weekStrip(mondayOf(t))}
   <div class="sec"><h2>Dernières activités</h2>${S.acts.length > 3 ? '<button data-a="history">Tout voir</button>' : ''}</div>
@@ -254,7 +248,7 @@ function scrMe() {
   if (c.maxDp) rec.push(['Plus gros dénivelé', Math.round(c.maxDp) + ' m']);
   for (const k of Object.keys(c.best).sort((a, b) => c.best[b] - c.best[a]).slice(0, 6)) rec.push([EX[k]?.n || k, nF(c.best[k]) + ' kg']);
   return `<div class="top"><h1>Mes stats</h1><span class="sp"></span><button class="xbtn" data-a="settings" aria-label="Réglages">${ic('gear')}</button></div>
-  <div class="tot"><div class="hl"><span class="num">${nF(c.km)}</span><span>km courus</span></div><div><span class="num">${S.acts.length}</span><span>séances</span></div><div><span class="num">${durTxt(tot)}</span><span>d'entraînement</span></div><div><span class="num">${Math.round(c.dp)} m</span><span>de dénivelé</span></div><div><span class="num">${nF(c.vol / 1000)} t</span><span>soulevées</span></div><div><span class="num">${Object.keys(g.un).length}</span><span>trophées</span></div></div>
+  <div class="tot"><div class="hl"><span class="num">${nF(c.km)}</span><span>km courus</span></div><div><span class="num">${S.acts.length}</span><span>séance${S.acts.length > 1 ? 's' : ''}</span></div><div><span class="num">${durTxt(tot)}</span><span>d'entraînement</span></div><div><span class="num">${Math.round(c.dp)} m</span><span>de dénivelé</span></div><div><span class="num">${nF(c.vol / 1000)} t</span><span>soulevées</span></div><div><span class="num">${Object.keys(g.un).length}</span><span>trophées</span></div></div>
   <div class="sec"><h2>Kilomètres par semaine</h2></div>
   <div class="card"><div class="bars">${W.map(([wk, v], j) => `<div><span>${v ? nF(v) : ''}</span><i class="${j === W.length - 1 ? 'cur' : ''}" style="height:${v / mx * 100}%"></i><span>${frD(wk, { day: 'numeric', month: 'numeric' })}</span></div>`).join('')}</div></div>
   <div class="sec"><h2>Poids</h2><button data-a="weigh">Ajouter</button></div>
@@ -297,39 +291,72 @@ function goMenu() {
   const t = todayISO(), p = planOf(t);
   sheet(`<h2>C'est parti !</h2><p class="mut">Choisis ta séance.</p>
   ${p && p.t !== 'rest' && !planDone(t) ? `<button class="opt" data-a="startPlan" data-v="${t}"><span class="ic ${p.t}">${ic(KIND[p.t].i)}</span><span class="t"><b>Séance du jour : ${esc(planName(p))}</b><span>${esc(planDesc(p))}</span></span></button>` : ''}
-  <button class="opt" data-a="runMenu" data-v="gps"><span class="ic run">${ic('run')}</span><span class="t"><b>Course avec GPS</b><span>Trajet, distance, dénivelé, allure</span></span></button>
+  <button class="opt" data-a="runMenu" data-v="gps"><span class="ic run">${ic('run')}</span><span class="t"><b>Course</b><span>Boucle proposée selon tes km, trajet, dénivelé, allure</span></span></button>
   <button class="opt" data-a="gymMenu"><span class="ic gym">${ic('dumb')}</span><span class="t"><b>Musculation</b><span>Séance guidée, chronos et charges</span></span></button>
-  <button class="opt" data-a="runMenu" data-v="ellip"><span class="ic ellip">${ic('ellip')}</span><span class="t"><b>Elliptique</b><span>Minuteur d'intervalles</span></span></button>
-  <button class="opt" data-a="runMenu" data-v="timer"><span class="ic run">${ic('clock')}</span><span class="t"><b>Course sans GPS</b><span>Tapis ou téléphone dans le sac : minuteur seul</span></span></button>
+  <button class="opt" data-a="runMenu" data-v="ellip"><span class="ic ellip">${ic('ellip')}</span><span class="t"><b>Elliptique</b><span>Chrono de la séance</span></span></button>
   <button class="opt" data-a="manual"><span class="ic rest">${ic('edit')}</span><span class="t"><b>Saisir une séance déjà faite</b><span>Avec une autre appli ou sans téléphone</span></span></button>
   <button class="opt" data-a="weigh"><span class="ic w">${ic('scale')}</span><span class="t"><b>Noter mon poids</b><span>+5 XP</span></span></button>`);
 }
-function runMenu(mode) {
-  const t = todayISO(), p = planOf(t), rec = p && p.t === 'run' ? p.lvl : Math.min(progWeek(t), RUN_LV.length - 1);
-  const head = { gps: 'Course avec GPS', ellip: 'Elliptique', timer: 'Course sans GPS' }[mode];
-  sheet(`<h2>${head}</h2><p class="mut">${mode === 'gps' ? (NATIVE ? 'Verrouille ton iPhone et mets-le dans ta poche : le GPS et les annonces vocales continuent.' : 'L\'écran reste allumé pendant la course, mais tu peux le bloquer contre les fausses touches.') : 'Les annonces vocales te guident à chaque changement.'}</p>
-  ${mode === 'gps' ? `<button class="opt" data-a="loopPlan" data-v="free"><span class="ic run">${ic('loop')}</span><span class="t"><b>Me proposer une boucle</b><span>Tu choisis les km, l'appli trace un parcours autour de toi</span></span></button>` : ''}
-  ${mode === 'gps' && !NATIVE ? `<button class="opt" data-a="lockHelp"><span class="ic w">${ic('lock')}</span><span class="t"><b>Courir téléphone en poche</b><span>Bloquer l'écran sans couper le GPS</span></span></button>` : ''}
-  <button class="opt" data-a="startRun" data-v="${mode}|free"><span class="ic ${mode === 'ellip' ? 'ellip' : 'run'}">${ic('play')}</span><span class="t"><b>${mode === 'ellip' ? 'Elliptique libre' : 'Course libre'}</b><span>Sans programme, tu t'arrêtes quand tu veux</span></span></button>
-  <div class="sec" style="margin-top:18px"><h2 style="font-size:20px">Séances guidées</h2></div>
-  ${RUN_LV.map((_, l) => `<button class="opt" data-a="startRun" data-v="${mode}|${l}" ${l === rec ? 'style="box-shadow:inset 0 0 0 2.5px var(--acc)"' : ''}><span class="ic ${l <= rec ? (mode === 'ellip' ? 'ellip' : 'run') : 'rest'}">${l + 1}</span><span class="t"><b>Niveau ${l + 1}${l === rec ? ' · conseillé' : ''}</b><span>${runDesc(l)} · ${durTxt(phasesTotal(runPhases(l)))}</span></span></button>`).join('')}`);
-}
+function runMenu(mode) { if (mode === 'gps') loopPlan('free'); else startRun(mode || 'ellip', 'free'); }
+function tplOpt(tp, hl) { return `<button class="opt" data-a="startGym" data-v="${esc(tp.id)}" ${hl ? 'style="box-shadow:inset 0 0 0 2.5px var(--acc)"' : ''}><span class="ic gym">${tp.id.length <= 2 ? esc(tp.id) : ic('dumb')}</span><span class="t"><b>${esc(tp.n)}</b><span>${tp.d ? esc(tp.d) + ' · ' : ''}${tp.items.length} exercices · ≈ ${tplMin(tp)} min</span></span></button>`; }
 function gymMenu() {
-  const t = todayISO(), p = planOf(t);
-  sheet(`<h2>Musculation</h2><p class="mut">Tu peux ajouter des séries ou des exercices pendant la séance.</p>
-  ${S.tpls.map(tp => `<button class="opt" data-a="startGym" data-v="${tp.id}" ${p && p.t === 'gym' && p.tpl === tp.id ? 'style="box-shadow:inset 0 0 0 2.5px var(--acc)"' : ''}><span class="ic gym">${esc(tp.id.length <= 2 ? tp.id : ic('dumb'))}</span><span class="t"><b>${esc(tp.n)}</b><span>${esc(tp.items.map(i => EX[i.ex]?.n).join(', '))}</span></span></button>`).join('')}
+  const t = todayISO(), p = planOf(t), pt = p && p.t === 'gym' ? tplById(p.tpl) : null;
+  sheet(`<h2>Musculation</h2><p class="mut">${Object.values(EX).filter(x => !x.hidden).length} exercices animés. Tu peux ajouter des séries ou des exercices pendant la séance.</p>
+  <button class="opt surp" data-a="genSheet"><span class="ic">${ic('bolt')}</span><span class="t"><b>Séance surprise</b><span>Une séance différente à chaque fois, selon la zone et le temps que tu as</span></span><span class="chev">›</span></button>
+  ${pt ? `<div class="sec" style="margin-top:16px"><h2 style="font-size:20px">Prévue aujourd'hui</h2></div>${tplOpt(pt, true)}` : ''}
+  <div class="sec" style="margin-top:16px"><h2 style="font-size:20px">Toutes les séances</h2><span class="sm mut">${S.tpls.length}</span></div>
+  ${S.tpls.filter(tp => tp !== pt).map(tp => tplOpt(tp)).join('')}
   <button class="opt" data-a="startGym" data-v="free"><span class="ic rest">${ic('plus')}</span><span class="t"><b>Séance libre</b><span>Choisis tes exercices au fur et à mesure</span></span></button>
   <button class="opt" data-a="tplEdit" data-v="new"><span class="ic rest">${ic('edit')}</span><span class="t"><b>Créer une séance</b><span>Elle sera disponible ici et dans le calendrier</span></span></button>`);
+}
+/* ---------- séance surprise ---------- */
+let GS = { f: 'full', m: 30, t: null };
+// sous-groupes pour équilibrer : quadriceps / arrière des jambes / mollets, biceps / triceps, avant / arrière des épaules
+const SUB = x => x.cat === 'jambes' ? (/Mollets/.test(x.c) ? 'mol' : /^(Ischio|Fessiers)/.test(x.c) ? 'post' : 'quad') : x.cat === 'bras' ? (/Triceps/.test(x.c) ? 'tri' : 'bi') : x.cat === 'epaules' ? (['revfly', 'yraise'].includes(x.id) ? 'arr' : 'av') : x.cat;
+function genMake() {
+  const f = GS.f, R = GEN[f], n = GS.m <= 20 ? 4 : GS.m <= 30 ? 6 : GS.m <= 45 ? 7 : 8, circ = f === 'cardio';
+  const last = new Set([...(GS.t ? GS.t.items : []), ...(S.gen ? S.gen.items : [])].map(i => i.ex)), used = new Set(), items = [];
+  const cnt = k => items.filter(i => SUB(EX[i.ex]) === k).length;
+  R.g.slice(0, n).forEach((c, k) => {
+    let pool = Object.values(EX).filter(x => x.cat === c && !x.hidden && x.id !== 'ellip' && !used.has(x.id) && (!circ || c === 'cardio' || x.load === 'none'));
+    let want = null;
+    if (c === 'bras') want = f === 'pousse' ? 'tri' : f === 'tire' ? 'bi' : cnt('tri') < cnt('bi') ? 'tri' : 'bi';
+    if (c === 'epaules') want = f === 'pousse' ? 'av' : f === 'tire' ? 'arr' : cnt('av') <= cnt('arr') ? 'av' : 'arr';
+    if (c === 'jambes') want = items.filter(i => EX[i.ex].cat === 'jambes').length >= 4 && !cnt('mol') ? 'mol' : cnt('quad') <= cnt('post') ? 'quad' : 'post';
+    if (want) { const w = pool.filter(x => SUB(x) === want); if (w.length) pool = w; }
+    if (!circ && k < 2) { const w = pool.filter(x => x.load !== 'none' && !x.timed); if (w.length) pool = w; }
+    const fresh = pool.filter(x => !last.has(x.id)); if (fresh.length) pool = fresh;
+    if (!pool.length) return;
+    const x = pool[Math.floor(Math.random() * pool.length)]; used.add(x.id);
+    const big = x.load === 'bar' || x.load === 'hip' || ['squat', 'dbsquat', 'bulgarian', 'dbbench', 'tworow', 'inclinerow'].includes(x.id);
+    items.push({ ex: x.id, sets: GS.m >= 60 && k < 3 ? 4 : 3, rest: circ ? 30 : x.cat === 'abdos' || x.cat === 'cardio' ? 45 : big ? 90 : 60 });
+  });
+  GS.t = { id: 'gen', n: 'Surprise · ' + R.n, d: R.n, warm: GS.m >= 30 && !circ, fin: GS.m >= 60, items };
+}
+function genSheet() {
+  if (!GS.t) genMake();
+  sheet(`<h2>Séance surprise</h2><p class="mut">Choisis la zone et le temps : l'appli compose la séance parmi tes ${Object.values(EX).filter(x => !x.hidden).length} exercices.</p>
+  <div class="sec" style="margin-top:12px"><h2 style="font-size:17px">Zone</h2></div><div class="chips" id="genf">${Object.entries(GEN).map(([k, g]) => `<button class="chip" data-a="genFocus" data-v="${k}">${g.n}</button>`).join('')}</div>
+  <div class="sec" style="margin-top:10px"><h2 style="font-size:17px">Temps</h2></div><div class="chips" id="genm">${[20, 30, 45, 60].map(m => `<button class="chip" data-a="genDur" data-v="${m}">${m} min</button>`).join('')}</div>
+  <div id="genl"></div>
+  <div class="acts"><button class="btn acc wide big" data-a="genGo">${ic('play')} C'est parti</button><div class="grid2"><button class="btn soft" data-a="genAgain">${ic('refresh')} Une autre</button><button class="btn soft" data-a="genKeep">${ic('plus')} Garder</button></div></div>`);
+  genDraw();
+}
+function genDraw() {
+  const t = GS.t, el = $('#genl'); if (!el) return;
+  for (const b of document.querySelectorAll('#genf .chip')) b.classList.toggle('on', b.dataset.v === GS.f);
+  for (const b of document.querySelectorAll('#genm .chip')) b.classList.toggle('on', +b.dataset.v === GS.m);
+  el.innerHTML = `<p class="sm mut" style="margin:14px 0 6px">${t.items.length} exercices · ≈ ${tplMin(t)} min${t.warm ? ' · échauffement à l\'elliptique' : ''}</p><div class="gl">${t.items.map(i => { const x = EX[i.ex]; return `<button class="gi" data-a="exInfoGen" data-v="${x.id}"><span class="p">${figSVG(x.id)}</span><span class="t"><b>${esc(x.n)}</b><span>${i.sets} × ${x.timed ? (x.sec || 30) + ' s' : x.reps.join('-') + (x.uni ? ' par côté' : '')} · repos ${i.rest} s</span></span></button>`; }).join('')}</div>`;
 }
 function dayEdit(d) {
   const p = planOf(d) || { t: 'rest' };
   sheet(`<h2>Modifier le ${frD(d, { day: 'numeric', month: 'long' })}</h2>
   <div class="seg" style="margin:14px 0">${['run', 'gym', 'ellip', 'rest'].map(k => `<label><input type="radio" name="dt" id="dt-${k}" value="${k}" ${p.t === k ? 'checked' : ''}>${KIND[k].n}</label>`).join('')}</div>
-  <label class="field" id="f-lvl">Niveau de course<select id="dlvl">${RUN_LV.map((_, l) => `<option value="${l}" ${p.lvl === l ? 'selected' : ''}>Niveau ${l + 1} · ${runDesc(l)}</option>`).join('')}</select></label>
+  <label class="field" id="f-km">Distance de la boucle<select id="dkm"><option value="0">Je choisirai au départ</option>${[2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 21].map(k => `<option value="${k}" ${p.km === k ? 'selected' : ''}>${k} km</option>`).join('')}</select></label>
   <label class="field" id="f-tpl">Séance<select id="dtpl">${S.tpls.map(t => `<option value="${esc(t.id)}" ${p.tpl === t.id ? 'selected' : ''}>${esc(t.n)}</option>`).join('')}</select></label>
   <label class="field" id="f-min">Durée<select id="dmin">${[20, 30, 40, 45, 60].map(m => `<option value="${m}" ${(p.min || 30) === m ? 'selected' : ''}>${m} min</option>`).join('')}</select></label>
   <div class="acts"><button class="btn acc wide" data-a="daySave" data-v="${d}">Enregistrer</button>${S.plan[d] !== undefined ? `<button class="btn soft wide" data-a="dayReset" data-v="${d}">Revenir au programme</button>` : ''}</div>`);
-  const upd = () => { const t = $('input[name=dt]:checked').value; $('#f-lvl').style.display = t === 'run' ? '' : 'none'; $('#f-tpl').style.display = t === 'gym' ? '' : 'none'; $('#f-min').style.display = t === 'ellip' ? '' : 'none'; };
+  const upd = () => { const t = $('input[name=dt]:checked').value; $('#f-km').style.display = t === 'run' ? '' : 'none'; $('#f-tpl').style.display = t === 'gym' ? '' : 'none'; $('#f-min').style.display = t === 'ellip' ? '' : 'none'; };
   $$('input[name=dt]').forEach(i => i.addEventListener('change', upd)); upd();
 }
 function dayMove(d) {
@@ -408,7 +435,7 @@ function lockHelp() {
 }
 function historySheet() {
   const L = S.acts.slice().sort((a, b) => b.at - a.at);
-  sheet(`<h2>Historique</h2><p class="mut">${L.length} séances</p><div class="list" style="margin-top:12px">${L.map(actRow).join('')}</div>`);
+  sheet(`<h2>Historique</h2><p class="mut">${L.length} séance${L.length > 1 ? 's' : ''}</p><div class="list" style="margin-top:12px">${L.map(actRow).join('')}</div>`);
 }
 function library(pick) {
   PICK = pick || null;
@@ -417,12 +444,12 @@ function library(pick) {
   ${cats.map(c => `<div class="sec" style="margin-top:16px"><h2 style="font-size:20px">${CATS[c]}</h2></div><div class="exl">${Object.values(EX).filter(x => x.cat === c && !x.hidden).map(x => `<button class="exc" data-a="${pick ? 'pickEx' : 'exInfo'}" data-v="${x.id}"><div class="p">${figSVG(x.id)}</div><b>${esc(x.n)}</b><span>${esc(x.c)}</span></button>`).join('')}</div>`).join('')}`);
 }
 let PICK = null;
-function exInfo(id) {
+function exInfo(id, back) {
   const x = EX[id];
   sheet(`<div style="background:var(--blue);color:#fff;border-radius:22px;aspect-ratio:5/3.4">${figSVG(id)}</div><h2 style="margin-top:14px">${esc(x.n)}</h2><p class="mut">${esc(x.eq)} · ${esc(x.c)}</p>
   <ul class="cues" style="margin-top:10px;font-size:16px;color:var(--ink)">${x.cues.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
   ${x.start ? `<p class="tip" style="margin-top:12px">Charge de départ conseillée : <b>${nF(x.start)} kg</b>${x.load === 'db' && !['squat', 'bridge', 'row'].includes(id) ? ' par haltère' : ''}${x.load === 'bar' ? ' (barre comprise)' : ''}.</p>` : ''}
-  <div class="acts"><button class="btn soft wide" data-a="library">Retour</button></div>`);
+  <div class="acts"><button class="btn soft wide" data-a="${back === true ? 'genSheet' : 'library'}">Retour</button></div>`);
 }
 
 /* ---------- éditeur de séances ---------- */
@@ -457,18 +484,17 @@ function mkMap(el, opt = {}) { const m = L.map(el, { zoomControl: false, attribu
 function runActive() { return RUN ? RUN.act + (RUN.st === 'run' ? (Date.now() - RUN.actAt) / 1000 : 0) : 0; }
 function startRun(mode, lvl, planDate, plan) {
   audio(); closeSheet();
-  RUN = { mode, gps: mode === 'gps', kind: mode === 'ellip' ? 'ellip' : 'run', lvl: lvl === 'free' ? null : +lvl, st: 'pre', pts: [], seg: 0, lastP: null, dist: 0, dp: 0, dm: 0, splits: [], lastSplit: 0, act: 0, actAt: 0, t0: 0, acc: null, fix: null, alt: { buf: [], base: null }, follow: true, pi: -1, lastBeep: -1, planDate: planDate || null, hidAt: 0, gap: 0 };
-  RUN.ph = runPhases(RUN.lvl); if (plan) RUN.plan = plan;
+  RUN = { mode, gps: mode === 'gps', kind: mode === 'ellip' ? 'ellip' : 'run', st: 'pre', pts: [], seg: 0, lastP: null, dist: 0, dp: 0, dm: 0, splits: [], lastSplit: 0, act: 0, actAt: 0, t0: 0, acc: null, fix: null, alt: { buf: [], base: null }, follow: true, pi: -1, lastBeep: -1, planDate: planDate || null, hidAt: 0, gap: 0 };
+  if (plan) RUN.plan = plan;
   openRunScreen();
   if (RUN.gps) startWatch(); else runGo();
 }
 function openRunScreen() {
   const r = RUN, ell = r.kind === 'ellip';
   openFull(`${r.gps ? `<div class="rmap"><div id="rmapL" style="height:100%"></div><div class="gpsq" id="gpsq"><i></i><span>Recherche GPS…</span></div><button class="xbtn rclose" data-a="runQuit" aria-label="Fermer">${ic('x')}</button><button class="recenter" data-a="recenter" aria-label="Recentrer">${ic('loc')}</button></div>` : `<div class="fhead"><span style="width:44px"></span><h3>${ell ? 'Elliptique' : 'Course sans GPS'}</h3><button class="xbtn" data-a="runQuit" aria-label="Fermer">${ic('x')}</button></div><div class="gpic ${ell ? '' : 'run'}" style="aspect-ratio:5/2.6">${figSVG(ell ? 'ellip' : 'run')}</div>`}
-  ${r.ph ? `<div class="phase" id="phase"></div>` : ''}
   <div class="rstats">${r.gps ? `<div class="rbig"><span class="num" id="rdist">0,00</span><span>kilomètres</span></div>
   <div class="rgrid"><div><span class="num" id="rtime">0:00</span><span>Durée</span></div><div><span class="num" id="rpace">–</span><span>Allure moyenne /km</span></div><div><span class="num" id="rcur">–</span><span>Allure actuelle /km</span></div><div><span class="num" id="rdp">0 m</span><span>Dénivelé +</span></div></div>`
-      : `<div class="rbig" style="margin-top:10px"><span class="num" id="rtime">0:00</span><span>${r.ph ? 'temps total · reste ' : 'durée'}<span id="rleft"></span></span></div>`}</div>
+      : `<div class="rbig" style="margin-top:10px"><span class="num" id="rtime">0:00</span><span>durée</span></div>`}</div>
   <div class="rctl" id="rctl"></div>
   <div class="rlock" id="lock"><div class="ph" id="lph"></div><div class="num" id="ldist"></div><div id="ltime" style="font-size:22px;opacity:.8"></div><p style="opacity:.6;margin-top:6px">Écran verrouillé contre les fausses touches</p><div class="hold" id="hold">${ic('lock')}<i></i></div><p style="opacity:.6">Reste appuyé pour déverrouiller</p></div>`);
   if (r.gps) {
@@ -488,7 +514,7 @@ function openRunScreen() {
 function runCtl() {
   const r = RUN, c = $('#rctl'); if (!c) return;
   if (r.st === 'pre') c.innerHTML = `<button class="btn acc big wide" data-a="runGo" id="gobtn">${ic('play')} ${r.gps ? 'Démarrer' : 'Go'}</button>`;
-  else if (r.st === 'run') c.innerHTML = `<button class="side" data-a="runLock" aria-label="Verrouiller">${ic('lock')}</button><button class="main p" data-a="runPause" aria-label="Pause">${ic('pause')}</button><button class="side" data-a="runSkip" aria-label="Phase suivante" ${r.ph ? '' : 'style="visibility:hidden"'}>${ic('skip')}</button>`;
+  else if (r.st === 'run') c.innerHTML = `<button class="side" data-a="runLock" aria-label="Verrouiller">${ic('lock')}</button><button class="main p" data-a="runPause" aria-label="Pause">${ic('pause')}</button><span class="side" style="visibility:hidden"></span>`;
   else c.innerHTML = `<button class="side" data-a="runEnd" aria-label="Terminer" style="background:var(--ink);color:var(--bg)">${ic('stop')}</button><button class="main" data-a="runResume" aria-label="Reprendre">${ic('play')}</button><button class="side" data-a="runLock" aria-label="Verrouiller">${ic('lock')}</button>`;
 }
 function startWatch() {
@@ -522,12 +548,7 @@ async function nativePull() {
   try { const o = await RC.points({ from: RUN.nseq + 1 }); (o.pts || []).forEach((p, j) => nativeFix(o.from + j, p)); } catch (e) { }
   PULLING = false; if (RUN) runTick();
 }
-function nativeCues(ph) {
-  if (!ph) return []; const C = []; let acc = 0;
-  ph.forEach((p, i) => { C.push({ at: acc, text: p.m === 'run' ? `Cours ${p.s >= 60 ? Math.round(p.s / 60) + ' minute' + (p.s >= 120 ? 's' : '') : p.s + ' secondes'}` : i === 0 ? 'Échauffement : marche rapide, 5 minutes' : ph[i + 1] ? `Marche ${Math.round(p.s / 60)} minute${p.s >= 120 ? 's' : ''}` : 'Retour au calme, marche lente' }); acc += p.s; });
-  C.push({ at: acc, text: 'Programme terminé, bravo ! Tu peux arrêter ou continuer.' }); return C;
-}
-function nativeCoach() { const r = RUN; if (!NATIVE || !r) return; RC.coach({ active: r.st === 'run', act: runActive(), dist: r.dist, splits: r.splits.length, lastSplit: r.lastSplit, voice: !!S.cfg.voice, cues: nativeCues(r.ph) }).catch(() => { }); }
+function nativeCoach() { const r = RUN; if (!NATIVE || !r) return; RC.coach({ active: r.st === 'run', act: runActive(), dist: r.dist, splits: r.splits.length, lastSplit: r.lastSplit, voice: !!S.cfg.voice, cues: [] }).catch(() => { }); }
 function feedAlt(a) {
   if (a == null) return; const A = RUN.alt; A.buf.push(a); if (A.buf.length > 5) A.buf.shift();
   const sm = A.buf.reduce((s, v) => s + v, 0) / A.buf.length; if (A.base == null) { A.base = sm; return; }
@@ -561,7 +582,7 @@ function redrawLine() {
 function runGo() {
   const r = RUN; audio(); if (r.st === 'pre') { r.t0 = Date.now(); }
   r.st = 'run'; r.actAt = Date.now(); runCtl(); wake();
-  if (r.ph) { r.pi = -1; } else say(r.kind === 'ellip' ? 'C\'est parti' : 'C\'est parti. Bonne course !');
+  say(r.kind === 'ellip' ? 'C\'est parti' : 'C\'est parti. Bonne course !');
   if (NATIVE && !r.gps && r.watch == null) startWatch();
   runTick(); saveLive(); nativeCoach();
 }
@@ -576,25 +597,7 @@ function runTick() {
     let cd = 0, ct = 0; const now = (Date.now() - r.t0) / 1000, L = r.pts; for (let j = L.length - 1; j > 0 && now - L[j - 1][3] <= 30; j--) { if (L[j][4] !== L[j - 1][4]) break; cd += distM(L[j - 1], L[j]); ct = now - L[j - 1][3]; }
     set('rcur', r.st === 'run' && cd > 15 ? paceF(ct / 60 / (cd / 1000)) : '–');
   } else set('ldist', mmss(act));
-  if (r.ph) {
-    let acc = 0, i = 0; for (; i < r.ph.length; i++) { if (act < acc + r.ph[i].s) break; acc += r.ph[i].s; }
-    const el = $('#phase');
-    if (i >= r.ph.length) {
-      if (r.pi !== i) { r.pi = i; if (!NATIVE) { beep(660, .2, 3); say('Programme terminé, bravo ! Tu peux arrêter ou continuer.'); } }
-      if (el) { el.className = 'phase'; el.innerHTML = `<b>Programme terminé<small>Arrête quand tu veux, ou continue</small></b>${ic('check')}`; }
-      set('lph', 'Terminé'); set('rleft', '0:00');
-    } else {
-      const ph = r.ph[i], left = acc + ph.s - act, nx = r.ph[i + 1];
-      if (r.pi !== i && r.st === 'run') {
-        r.pi = i; beep(1046, .2, 2);
-        if (!NATIVE) say(ph.m === 'run' ? `Cours ${ph.s >= 60 ? Math.round(ph.s / 60) + ' minute' + (ph.s >= 120 ? 's' : '') : ph.s + ' secondes'}` : i === 0 ? 'Échauffement : marche rapide, 5 minutes' : nx ? 'Marche' : 'Retour au calme, marche lente');
-      }
-      const ce = Math.ceil(left); if (r.st === 'run' && ce <= 3 && ce > 0 && ce !== r.lastBeep) { r.lastBeep = ce; beep(660, .1); }
-      if (el) { el.className = 'phase' + (ph.m === 'run' ? ' run' : ''); el.innerHTML = `<b>${ph.m === 'run' ? (r.kind === 'ellip' ? 'Accélère' : 'Cours') : (r.kind === 'ellip' ? 'Récupère' : 'Marche')}<small>${esc(ph.l)}${nx ? ' · ensuite ' + (nx.m === 'run' ? 'course' : 'marche') + ' ' + durTxt(nx.s) : ''}</small></b><span class="num">${cdown(left)}</span>`; }
-      set('lph', (ph.m === 'run' ? 'Cours ' : 'Marche ') + cdown(left));
-      set('rleft', cdown(phasesTotal(r.ph) - act));
-    }
-  } else set('lph', r.kind === 'ellip' ? 'Elliptique' : 'Course');
+  set('lph', r.kind === 'ellip' ? 'Elliptique' : 'Course');
   if (r.st !== 'pre' && Date.now() - (r.savedAt || 0) > 15000) saveLive();
 }
 function saveLive() { const r = RUN; if (!r || r.st === 'pre') return; r.savedAt = Date.now(); const { map, line, mk, watch, ...o } = r; DB.set('kv', 'liveRun', o).catch(() => { }); }
@@ -607,7 +610,7 @@ async function runSave() {
   if (NATIVE && r.gps) await nativePull();
   stopWatch(r);
   clearInterval(RT); unwake(); closeSheet();
-  const id = uid(), at = r.t0 || Date.now(), mov = Math.round(r.act), A = { id, t: r.kind, at, date: isoD(new Date(at)), dur: Math.round((Date.now() - at) / 1000), mov, lvl: r.lvl, feel: 0 };
+  const id = uid(), at = r.t0 || Date.now(), mov = Math.round(r.act), A = { id, t: r.kind, at, date: isoD(new Date(at)), dur: Math.round((Date.now() - at) / 1000), mov, feel: 0 };
   if (r.kind === 'run') {
     A.dist = Math.round(r.dist); A.dp = Math.round(r.dp); A.dm = Math.round(r.dm); A.splits = r.splits; A.gps = r.gps && r.pts.length > 1;
     if (A.gps) {
@@ -631,7 +634,7 @@ function addAct(A, askDist) {
    MUSCULATION ADAPTATIVE
    ========================================================= */
 let GY = null, GT = 0;
-const timedTarget = id => id === 'plank' ? plankSec(progWeek(todayISO())) : id === 'sideplank' ? Math.max(20, plankSec(progWeek(todayISO())) - 5) : id === 'ellip' ? 600 : 30;
+const timedTarget = id => id === 'plank' ? plankSec(progWeek(todayISO())) : id === 'sideplank' ? Math.max(20, plankSec(progWeek(todayISO())) - 5) : id === 'ellip' ? 600 : (EX[id] && EX[id].sec) || 30;
 function lastLog(ex) { const L = S.acts.filter(a => a.t === 'gym' && (a.logs || []).some(l => l.ex === ex)).sort((a, b) => b.at - a.at); return L.length ? L[0].logs.find(l => l.ex === ex) : null; }
 function suggest(ex) {
   const x = EX[ex], l = lastLog(ex);
@@ -645,7 +648,7 @@ function suggest(ex) {
 }
 function startGym(tplId, planDate) {
   audio(); closeSheet();
-  const t = tplId === 'free' ? { id: 'free', n: 'Séance libre', warm: false, fin: false, items: [] } : tplById(tplId);
+  const t = tplId === 'free' ? { id: 'free', n: 'Séance libre', warm: false, fin: false, items: [] } : tplById(tplId) || S.tpls[0];
   GY = { tpl: t.id, n: t.n, items: t.items.map(i => ({ ex: i.ex, sets: i.sets, rest: i.rest, done: [], feel: 0, sec: 0 })), ei: 0, ph: t.warm ? 'warm' : 'set', t0: Date.now(), ss: Date.now(), spz: 0, pz: 0, pAt: 0, go: false, fin: t.fin, kg: 0, rp: 0, extra: false, planDate };
   if (!GY.items.length) GY.ph = 'empty';
   openFull('<div id="gy" style="display:flex;flex-direction:column;min-height:100%"></div>'); wake(); gEnter(); clearInterval(GT); GT = setInterval(gTick, 250);
@@ -761,12 +764,12 @@ function openRecap(id) {
   if (run && e.prev && pc && e.prev.pc) { const ds = Math.round((e.prev.pc - pc) * 60); cmp = ds === 0 ? 'Même allure que ta dernière course.' : ds > 0 ? `${ds} s/km plus rapide que ta dernière course.` : `${-ds} s/km plus lent que ta dernière course.`; }
   const kp = run ? [[k ? nF(k, 2) : '–', 'km'], [durTxt(a.mov || a.dur), 'durée'], [pc ? paceF(pc) : '–', 'allure /km'], [a.dp != null && (a.dp || a.gps) ? Math.round(a.dp) + ' m' : '–', 'dénivelé +'], [a.dm ? Math.round(a.dm) + ' m' : '–', 'dénivelé −'], ['≈ ' + kcal, 'kcal']]
     : a.t === 'gym' ? [[durTxt(a.dur), 'durée'], [nF((a.vol || 0) / 1000) + ' t', 'soulevées'], [(a.logs || []).reduce((s, l) => s + l.sets.length, 0) || '–', 'séries'], [(a.logs || []).length || '–', 'exercices'], [e.rec.length, 'records'], ['≈ ' + kcal, 'kcal']]
-      : [[durTxt(a.dur), 'durée'], ['≈ ' + kcal, 'kcal'], [a.lvl != null ? 'Niv. ' + (a.lvl + 1) : 'Libre', 'séance']];
+      : [[durTxt(a.dur), 'durée'], ['≈ ' + kcal, 'kcal'], [S.acts.filter(x => x.t === a.t && x.at <= a.at).length + (S.acts.filter(x => x.t === a.t && x.at <= a.at).length > 1 ? 'e' : 're'), 'séance']];
   const title = run ? (k ? nF(k, 2) + ' km' : 'Course') : a.t === 'gym' ? esc(a.tplName || 'Muscu') : 'Elliptique';
   const feel = ['Facile', 'Correct', 'Difficile'];
   const txt = `${KIND[a.t].n} du ${frD(a.date, { day: 'numeric', month: 'long' })} : ${run ? (k ? nF(k, 2) + ' km en ' : '') + durTxt(a.mov || a.dur) + (pc ? ' (' + paceF(pc) + ' /km)' : '') + (a.dp ? ', ' + Math.round(a.dp) + ' m D+' : '') : durTxt(a.dur) + (a.vol ? ', ' + nF(a.vol / 1000) + ' t soulevées' : '')}. +${e.x1 - e.x0} XP, niveau ${e.l1} 💪`;
   openFull(`<div class="rchead ${a.t}"><div class="tb"><button class="xbtn" data-a="closeFull" aria-label="Fermer">${ic('x')}</button><span class="pill" style="background:rgba(255,255,255,.22);color:#fff">+${e.x1 - e.x0} XP</span></div>
-  <div class="in"><div style="padding-bottom:18px"><div class="k">${cap(frD(a.date, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${pad2(new Date(a.at).getHours())}h${pad2(new Date(a.at).getMinutes())}</div><h1>${title}</h1><div class="k">${run ? (a.gps ? 'Course GPS' : 'Course') + (a.lvl != null ? ' · niveau ' + (a.lvl + 1) : '') : a.t === 'gym' ? 'Musculation' : 'Elliptique'}</div></div>
+  <div class="in"><div style="padding-bottom:18px"><div class="k">${cap(frD(a.date, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${pad2(new Date(a.at).getHours())}h${pad2(new Date(a.at).getMinutes())}</div><h1>${title}</h1><div class="k">${run ? (a.gps ? (a.loop ? 'Boucle GPS' : 'Course GPS') : 'Course') : a.t === 'gym' ? 'Musculation' : 'Elliptique'}</div></div>
   <div class="hero">${heroSVG(av.eq, av, { lv: e.l1, bg: false, pet: false })}</div></div></div>
   <div style="padding:16px 16px calc(var(--sb) + 30px);display:grid;gap:18px;max-width:760px;margin:0 auto;width:100%">
   ${a.gps ? `<div class="rcmap" id="rcmap"></div>` : ''}
@@ -819,19 +822,22 @@ const ACT = {
   calSel: v => { CAL.sel = v; render(); }, calMove: v => { CAL.m += +v; const d = new Date(CAL.y, CAL.m, 1); CAL.y = d.getFullYear(); CAL.m = d.getMonth(); render(); },
   calToday: () => { CAL = null; render(); },
   dayEdit: v => dayEdit(v), dayMove: v => dayMove(v),
-  daySave: v => { const t = $('input[name=dt]:checked').value; S.plan[v] = t === 'run' ? { t, lvl: +$('#dlvl').value } : t === 'gym' ? { t, tpl: $('#dtpl').value } : t === 'ellip' ? { t, min: +$('#dmin').value } : { t: 'rest' }; save(); closeSheet(); render(); toast('Séance modifiée'); },
+  daySave: v => { const t = $('input[name=dt]:checked').value; S.plan[v] = t === 'run' ? (+$('#dkm').value ? { t, km: +$('#dkm').value } : { t }) : t === 'gym' ? { t, tpl: $('#dtpl').value } : t === 'ellip' ? { t, min: +$('#dmin').value } : { t: 'rest' }; save(); closeSheet(); render(); toast('Séance modifiée'); },
   dayReset: v => { delete S.plan[v]; save(); closeSheet(); render(); },
   moveDo: v => { const d2 = $('#mvd').value; if (!d2 || d2 === v) return; const a = planOf(v), b = planOf(d2); S.plan[v] = b || { t: 'rest' }; S.plan[d2] = a || { t: 'rest' }; save(); closeSheet(); CAL.sel = d2; const d = parseD(d2); CAL.y = d.getFullYear(); CAL.m = d.getMonth(); render(); toast('Séances échangées'); },
-  startPlan: v => { const p = planOf(v); if (!p) return; if (p.t === 'run') runMenuOrStart(p); else if (p.t === 'gym') startGym(p.tpl, v); else if (p.t === 'ellip') startRun('ellip', 'free', v); },
+  startPlan: v => { const p = planOf(v); if (!p) return; if (p.t === 'run') loopPlan('free', p.km); else if (p.t === 'gym') startGym(p.tpl, v); else if (p.t === 'ellip') startRun('ellip', 'free', v); },
   startRun: v => { const [m, l] = v.split('|'); startRun(m, l); },
-  loopPlan, loopGen: () => loopGen(), loopClose: () => { LP = null; closeFull(); render(); },
+  loopPlan, loopGen: () => loopGen(), loopFree: () => { if (LP) { S.cfg.km = LP.km; save(); } LP = null; POSCB = null; closeFull(); startRun('gps', 'free'); }, loopClose: () => { LP = null; closeFull(); render(); },
   loopKm: v => { if (!LP) return; LP.km = Math.max(1, Math.min(30, LP.km + +v)); $('#lpkm').textContent = nF(LP.km); },
   loopKmSet: v => { if (!LP) return; LP.km = +v; $('#lpkm').textContent = nF(LP.km); loopGen(); },
-  loopStart: () => { if (!LP || !LP.route) return; const p = { pts: LP.route.pts, d: Math.round(LP.route.d) }, l = LP.lvl; LP = null; closeFull(); startRun('gps', l, null, p); },
+  loopStart: () => { if (!LP || !LP.route) return; const p = { pts: LP.route.pts, d: Math.round(LP.route.d) }, l = LP.lvl; S.cfg.km = LP.km; save(); LP = null; closeFull(); startRun('gps', l, null, p); },
   startGym: v => startGym(v),
+  genSheet, genFocus: v => { GS.f = v; genMake(); genDraw(); }, genDur: v => { GS.m = +v; genMake(); genDraw(); }, genAgain: () => { genMake(); genDraw(); },
+  genGo: () => { S.gen = clone(GS.t); GS.t = null; save(); startGym('gen'); },
+  genKeep: () => { const t = { ...clone(GS.t), id: uid(), n: GS.t.d + ' · ' + frD(todayISO(), { day: 'numeric', month: 'short' }), custom: true }; S.tpls.push(t); save(); toast('Ajoutée à tes séances : ' + t.n); },
+  exInfoGen: v => exInfo(v, true),
   runGo: () => { if (RUN.gps && (!RUN.fix || RUN.acc > 50) && !RUN.force) { RUN.force = true; toast('GPS encore imprécis. Touche à nouveau pour partir quand même.'); return; } runGo(); },
   runPause, runResume, runEnd: runEndSheet, runSave, runDiscard,
-  runSkip: () => { const r = RUN; if (!r.ph) return; let acc = 0; for (const p of r.ph) { acc += p.s; if (runActive() < acc) { r.act += acc - runActive(); break; } } runTick(); },
   runLock: () => { $('#lock').classList.add('on'); },
   runQuit: () => { if (RUN.st === 'pre') runDiscard(); else runEndSheet(); },
   recenter: () => { RUN.follow = true; if (RUN.fix && RUN.map) RUN.map.setView(RUN.fix, 17); },
@@ -913,15 +919,16 @@ const ACT = {
 let LP = null;
 const ROUTER = 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/';
 function myPace() { const R = S.acts.filter(a => a.t === 'run' && a.gps && a.dist > 800 && (a.mov || a.dur)).slice(-5); return R.length ? R.reduce((s, a) => s + (a.mov || a.dur) / 60 / (a.dist / 1000), 0) / R.length : 8.5; }
-function loopPlan(v) {
-  closeSheet(); const lvl = v === 'free' || v == null ? 'free' : v;
-  LP = { lvl, km: LP ? LP.km : 3, pos: null, route: null, n: 0, busy: false };
+function loopPlan(v, km) {
+  closeSheet(); const lvl = 'free';
+  LP = { lvl, km: km || (LP && LP.km) || S.cfg.km || 3, pos: null, route: null, n: 0, busy: false };
   openFull(`<div class="lp"><div class="lpmap"><div id="lpmapL" style="height:100%"></div><button class="xbtn rclose" data-a="loopClose" aria-label="Fermer">${ic('x')}</button><div class="gpsq" id="lpq"><i></i><span>Je cherche où tu es…</span></div></div>
   <div class="lpp"><div class="k">Boucle autour de toi</div><h2>Combien de km ?</h2>
   <div class="lpkm"><button data-a="loopKm" data-v="-0.5" aria-label="Moins">−</button><div><span class="num" id="lpkm">${nF(LP.km)}</span> km</div><button data-a="loopKm" data-v="0.5" aria-label="Plus">+</button></div>
   <div class="chips lpch">${[2, 3, 4, 5, 7, 10].map(k => `<button class="chip" data-a="loopKmSet" data-v="${k}">${k} km</button>`).join('')}</div>
   <div id="lpinfo" class="lpinfo"></div>
-  <div class="grid2" id="lpbtns"><button class="btn soft" data-a="loopGen" id="lpgen">${ic('refresh')} Proposer</button><button class="btn acc" data-a="loopStart" id="lpgo" disabled>${ic('play')} C'est parti</button></div></div></div>`);
+  <div class="grid2" id="lpbtns"><button class="btn soft" data-a="loopGen" id="lpgen">${ic('refresh')} Proposer</button><button class="btn acc" data-a="loopStart" id="lpgo" disabled>${ic('play')} C'est parti</button></div>
+  <div class="lpfree"><button data-a="loopFree">${ic('run')} Course libre, sans boucle</button>${NATIVE ? '' : `<button data-a="lockHelp">${ic('lock')} Téléphone en poche</button>`}</div></div></div>`);
   const m = mkMap('lpmapL'); LP.map = m; m.setView([46.6, 2.4], 5); setTimeout(() => m.invalidateSize(), 60);
   getPos().then(pos => {
     if (!LP) return; LP.pos = pos;
@@ -966,7 +973,6 @@ async function loopGen() {
   $('#lpinfo').innerHTML = `<div class="kpis"><div><span class="num">${nF(best.d / 1000, 1)}</span><span>km</span></div><div><span class="num">≈ ${min}</span><span>minutes</span></div><div><span class="num">${LP.n}</span><span>proposition</span></div></div>`;
   $('#lpgen').innerHTML = `${ic('refresh')} Une autre`; $('#lpgo').disabled = false;
 }
-function runMenuOrStart(p) { sheet(`<h2>Course · niveau ${p.lvl + 1}</h2><p class="mut">${runDesc(p.lvl)}</p><button class="opt" data-a="startRun" data-v="gps|${p.lvl}"><span class="ic run">${ic('run')}</span><span class="t"><b>Avec le GPS</b><span>Trajet, distance, dénivelé</span></span></button><button class="opt" data-a="loopPlan" data-v="${p.lvl}"><span class="ic run">${ic('loop')}</span><span class="t"><b>Avec une boucle proposée</b><span>Un parcours autour de toi</span></span></button><button class="opt" data-a="startRun" data-v="timer|${p.lvl}"><span class="ic rest">${ic('clock')}</span><span class="t"><b>Minuteur seul</b><span>Sans GPS, écran libre</span></span></button><button class="opt" data-a="startRun" data-v="ellip|${p.lvl}"><span class="ic ellip">${ic('ellip')}</span><span class="t"><b>Sur l'elliptique</b><span>Mêmes intervalles, à la maison</span></span></button>`); }
 async function importFile(e) {
   const f = e.target.files[0]; if (!f) return;
   try {
@@ -990,6 +996,15 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /* ---------- démarrage ---------- */
+// ajoute les nouvelles séances types sans toucher à celles de l'utilisateur
+function mergeTpls() {
+  const old = { 'Séance A': 'A', 'Séance B': 'B' }; let ch = false;
+  for (const t of S.tpls) { if (old[t.n] === t.id) { const d = DEFAULT_TPLS.find(x => x.id === t.id); t.n = d.n; t.d = d.d; ch = true; } }
+  for (const d of DEFAULT_TPLS) if (!S.tpls.some(t => t.id === d.id)) { S.tpls.push(clone(d)); ch = true; }
+  const ord = id => { const i = DEFAULT_TPLS.findIndex(d => d.id === id); return i < 0 ? 999 : i; };
+  S.tpls.sort((a, b) => ord(a.id) - ord(b.id));
+  if (ch) save();
+}
 (async function boot() {
   if (NATIVE) {
     RC.addListener('loc', d => { if (POSCB) POSCB(d.p); else nativeFix(d.i, d.p); });
@@ -997,7 +1012,7 @@ document.addEventListener('visibilitychange', () => {
     ACT.openSettings = () => { closeSheet(); RC.openSettings().catch(() => { }); };
   }
   await DB.open();
-  try { const st = await DB.get('kv', 'state'); if (st && st.cfg) { S = { ...DEF(), ...st }; S.cfg = { ...DEF().cfg, ...st.cfg }; S.av = { ...DEF().av, ...st.av, eq: { ...DEFAULT_EQ, ...(st.av || {}).eq } }; S.seen = st.seen || { items: {}, tro: {} }; } else save(); } catch (e) { }
+  try { const st = await DB.get('kv', 'state'); if (st && st.cfg) { S = { ...DEF(), ...st }; S.cfg = { ...DEF().cfg, ...st.cfg }; S.av = { ...DEF().av, ...st.av, eq: { ...DEFAULT_EQ, ...(st.av || {}).eq } }; S.seen = st.seen || { items: {}, tro: {} }; mergeTpls(); } else save(); } catch (e) { }
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
   render();
   const lr = await DB.get('kv', 'liveRun').catch(() => null), lg = await DB.get('kv', 'liveGym').catch(() => null);

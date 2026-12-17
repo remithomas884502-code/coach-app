@@ -45,7 +45,7 @@ const TROPHIES = [
   T('runs10', 'course', 'Habitué du bitume', '10 courses validées', 'a', c => c.runs >= 10),
   T('runs36', 'course', 'Toutes les courses', '36 courses validées', 'o', c => c.runs >= 36),
   T('runs75', 'course', 'Accro', '75 courses validées', 'o', c => c.runs >= 75),
-  T('cont', 'course', 'Sans s\'arrêter', 'Réussir la course continue du niveau 12', 'o', (c, e) => e.a && isRun(e.a) && e.a.lvl >= 11 && e.a.mov >= 1200),
+  T('cont', 'course', 'Sans s\'arrêter', 'Courir 30 minutes d\'affilée', 'o', (c, e) => e.a && isRun(e.a) && e.a.mov >= 1800),
   T('ellip5', 'course', 'Roue libre', '5 séances d\'elliptique', 'b', c => c.ellips >= 5),
   // muscu
   T('gym1', 'muscu', 'Premier soulevé', 'Valider ta première séance de muscu', 'b', c => c.gyms >= 1),

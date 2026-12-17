@@ -2,8 +2,8 @@
 
 Une appli de remise en forme pour iPhone. Elle alterne course à pied et musculation à la maison, avec un héros d'aventure qui progresse à chaque séance.
 
-- **Course** : tracé GPS, kilomètres, dénivelé et allure. Des séances guidées marche/course te mènent jusqu'à 30 minutes de course continue, avec des annonces vocales. Tu peux aussi demander une **boucle autour de toi** pour le nombre de km de ton choix.
-- **Muscu** : séances adaptées au matériel de la maison (banc, barre, haltères, elliptique). Un chrono par série et une animation de chaque exercice. La charge s'ajuste selon ton ressenti, et tu peux ajouter des séries ou des exercices quand tu veux.
+- **Course** : tu choisis le nombre de km et l'appli te propose une **boucle autour de toi**. Pendant la course, elle enregistre le tracé GPS, les kilomètres, le dénivelé et l'allure, et annonce chaque kilomètre à voix haute. Tu peux aussi partir en course libre, sans boucle.
+- **Muscu** : 78 exercices animés adaptés au matériel de la maison (barre, haltères, banc plat, banc bleu avec module jambes, banc à abdos rouge, elliptique). 16 séances prêtes à l'emploi et une **séance surprise** composée selon la zone et le temps que tu as. Un chrono par série, et la charge s'ajuste selon ton ressenti. Tu peux ajouter des séries ou des exercices quand tu veux.
 - **Calendrier** : un programme de base que tu modifies comme tu veux (changer, déplacer ou ajouter une séance).
 - **Héros** : de l'XP, des niveaux, plus de 80 trophées, des tenues, des décors, des compagnons, des titres et des défis de la semaine.
 - **Poids** : tu le notes quand tu veux et tu suis ta courbe dans Stats.
