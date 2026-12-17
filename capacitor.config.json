@@ -1,0 +1,10 @@
+{
+  "appId": "app.coachcourse.coach",
+  "appName": "Coach",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "appendUserAgent": "CoachApp/1.0",
+    "backgroundColor": "#1584a5"
+  }
+}
